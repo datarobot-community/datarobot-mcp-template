@@ -42,7 +42,6 @@ from .dr_mcp_infra.workload import (
     WorkloadGeneratedDockerfileManager,
     WorkloadProvidedDockerfileManager,
     WorkloadProvider,
-    provision_workload_mcp_server,
     provision_workload_mcp_server_from_image_uri,
 )
 
@@ -118,7 +117,6 @@ EXCLUDE_PATTERNS = [
 
 
 MCP_DEPLOYMENT_TYPE_SERVERLESS: Final[str] = "datarobot-serverless"
-MCP_DEPLOYMENT_TYPE_WORKLOAD_PREVIEW: Final[str] = "datarobot-workload-preview"
 MCP_DEPLOYMENT_TYPE_WORKLOAD: Final[str] = "datarobot-workload"
 INVALID_MCP_DEPLOYMENT_TYPE: Final[str] = "not-found-mcp-deployment-type"
 
@@ -202,10 +200,7 @@ def get_deployments_app_files() -> list[tuple[str, str]]:
     return normalize_shell_scripts(unique_source_files)
 
 
-if MCP_DEPLOYMENT_TYPE in {
-    MCP_DEPLOYMENT_TYPE_WORKLOAD_PREVIEW,
-    MCP_DEPLOYMENT_TYPE_WORKLOAD,
-}:
+if MCP_DEPLOYMENT_TYPE == MCP_DEPLOYMENT_TYPE_WORKLOAD:
     env_workload_mcp_image_uri = os.getenv("MCP_WORKLOAD_IMAGE_URI", "").strip()
     if env_workload_mcp_image_uri:
         _mcp_exports = provision_workload_mcp_server_from_image_uri(
@@ -214,64 +209,56 @@ if MCP_DEPLOYMENT_TYPE in {
         )
     else:
         # it is a C2W (code to workload) deployment
-        if MCP_DEPLOYMENT_TYPE == MCP_DEPLOYMENT_TYPE_WORKLOAD_PREVIEW:
-            _mcp_exports = provision_workload_mcp_server(
-                mcp_server_asset_name=mcp_server_asset_name,
-                get_deployments_app_files=get_deployments_app_files,
-            )
-        elif MCP_DEPLOYMENT_TYPE == MCP_DEPLOYMENT_TYPE_WORKLOAD:
-            workload_config = WorkloadConfiguration.from_os_env(mcp_server_asset_name)
-            workload_builder = WorkloadBuilder(mcp_server_asset_name, workload_config)
+        workload_config = WorkloadConfiguration.from_os_env(mcp_server_asset_name)
+        workload_builder = WorkloadBuilder(mcp_server_asset_name, workload_config)
 
-            mcp_dir_abs_path = (
-                deployments_application_path  # _deployments_application_path()
+        mcp_dir_abs_path = deployments_application_path
+        file_bundler = FileBundler(
+            deployment_app_abs_path=mcp_dir_abs_path,
+            project_dir_abs_path=project_dir,
+        )
+        dockerfile_relative_path = FileBundler.resolve_dockerfile_relative_path(
+            deployment_app_abs_path=mcp_dir_abs_path
+        )
+        workload_manager: (
+            WorkloadProvidedDockerfileManager
+            | WorkloadGeneratedDockerfileManager
+            | None
+        ) = None
+        if dockerfile_relative_path:
+            workload_manager = WorkloadProvidedDockerfileManager(
+                mcp_server_asset_name,
+                dockerfile_relative_path,
+                file_bundler,
+                workload_builder,
             )
-            file_bundler = FileBundler(
-                deployment_app_abs_path=mcp_dir_abs_path,
-                project_dir_abs_path=project_dir,
+        else:
+            # generated dockerfile
+            execution_env = provision_mcp_execution_environment(
+                mcp_server_asset_name,
+                resource_name_suffix=" [Workload Generated Dockerfile]",
             )
-            dockerfile_relative_path = FileBundler.resolve_dockerfile_relative_path(
-                deployment_app_abs_path=mcp_dir_abs_path
-            )
-            workload_manager: (
-                WorkloadProvidedDockerfileManager
-                | WorkloadGeneratedDockerfileManager
-                | None
-            ) = None
-            if dockerfile_relative_path:
-                workload_manager = WorkloadProvidedDockerfileManager(
+            if execution_env:
+                workload_artifact_entrypoint = (
+                    WorkloadConfiguration.resolve_workload_entrypoint()
+                )
+                workload_manager = WorkloadGeneratedDockerfileManager(
                     mcp_server_asset_name,
-                    dockerfile_relative_path,
+                    execution_env,
                     file_bundler,
                     workload_builder,
+                    workload_artifact_entrypoint,
                 )
             else:
-                # generated dockerfile
-                execution_env = provision_mcp_execution_environment(
-                    mcp_server_asset_name,
-                    resource_name_suffix=" [Workload Generated Dockerfile]",
+                message = (
+                    "Internal error: execution environment is required for Workload "
+                    "DockerfileGenerated builds"
                 )
-                if execution_env:
-                    workload_artifact_entrypoint = (
-                        WorkloadConfiguration.resolve_workload_entrypoint()
-                    )
-                    workload_manager = WorkloadGeneratedDockerfileManager(
-                        mcp_server_asset_name,
-                        execution_env,
-                        file_bundler,
-                        workload_builder,
-                        workload_artifact_entrypoint,
-                    )
-                else:
-                    message = (
-                        "Internal error: execution environment is required for Workload "
-                        "DockerfileGenerated builds"
-                    )
-                    pulumi.error(message)
-                    raise RuntimeError(message)
-            workload_provider = WorkloadProvider(workload_manager)
-            mcp_export = workload_provider.provision_mcp_server()
-            _mcp_exports = mcp_export.to_dict()
+                pulumi.error(message)
+                raise RuntimeError(message)
+        workload_provider = WorkloadProvider(workload_manager)
+        mcp_export = workload_provider.provision_mcp_server()
+        _mcp_exports = mcp_export.to_dict()
 else:
     _mcp_exports = provision_deployment_mcp_server(
         mcp_server_asset_name=mcp_server_asset_name,

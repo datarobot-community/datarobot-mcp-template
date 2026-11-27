@@ -3,11 +3,11 @@
 name = "dr_mcp"
 # Recipe release pipeline owns this version (not the component template).
 # copier: skip
-version = "11.13.0"
+version = "11.14.0"
 description = "DataRobot MCP Server"
 requires-python = ">=3.11, <3.14"
 dependencies = [
-    "datarobot-genai[drmcp]>=0.29.50,<0.30.0",
+    "datarobot-genai[drmcp]>=0.31.5,<0.32.0",
 ]
 
 [project.optional-dependencies]
@@ -32,6 +32,47 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
+
+# Identifies this template to the af-component CLI and to cve-sync, which pairs
+# it with its policy/copier.yaml entry on `type`. cve-sync reads it before
+# rendering, so keep it outside any jinja conditional.
+[tool.af-component]
+type = "mcp"
+
+[tool.uv]
+# Managed by cve-sync. Do not hand-edit between the markers: `cve-sync sync`
+# rewrites everything inside them from policy. Keep notes above the begin marker.
+# cve-sync:begin
+constraint-dependencies = [
+    "aiohttp>=3.14.4",
+    "anyio>=4.14.2",
+    "authlib>=1.9.1",
+    "certifi>=2026.10.19",
+    "click>=8.3.3",
+    "cryptography>=50.0.0",
+    "dnspython>=2.9.0",
+    "filelock>=4.2.1",
+    "fsspec>=2026.6.0",
+    "idna>=3.15",
+    "joserfc>=1.7.6",
+    "mcp>=1.30.0",
+    "multidict>=6.9.1",
+    "openai>=2.30.0",
+    "opentelemetry-api>=1.45.1",
+    "pyarrow>=23.0.1",
+    "pydantic-settings>=2.14.2",
+    "pygments>=2.20.0",
+    "PyJWT>=2.15.0",
+    "pypdf>=6.21.4",
+    "pytest>=9.0.3",
+    "python-multipart>=0.0.31",
+    "requests>=2.33.0",
+    "soupsieve>=2.9.0",
+    "starlette>=1.3.1",
+    "urllib3>=2.8.0",
+    "virtualenv>=21.14.13",
+]
+# cve-sync:end
 
 [tool.ruff]
 # Exclude a variety of commonly ignored directories.

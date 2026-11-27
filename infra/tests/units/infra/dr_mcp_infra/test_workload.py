@@ -80,54 +80,6 @@ def pulumi_stubs():
         yield {"export": export}
 
 
-def _catalog() -> MagicMock:
-    catalog = MagicMock()
-    catalog.catalog_id = "cat-id"
-    catalog.catalog_version_id = "ver-id"
-    return catalog
-
-
-@pytest.fixture
-def artifact_kwargs() -> dict:
-    return {
-        "mcp_server_asset_name": "srv",
-        "workload_api_endpoint": "https://api",
-        "catalog": _catalog(),
-        "bundle_hash": "hash",
-        "environment_vars": [],
-        "routes": None,
-        "build_timeout_s": 6000,
-    }
-
-
-@contextmanager
-def stub_provision(*, dockerfile: str | None):
-    artifact = MagicMock(artifact_id="art-id")
-    wl = MagicMock(endpoint=MockOutput("https://host/"))
-    with (
-        env(DATAROBOT_ENDPOINT="https://api", DATAROBOT_API_TOKEN="tok"),
-        patch.object(
-            workload, "_resolve_dockerfile_relative_path", return_value=dockerfile
-        ),
-        patch.object(workload, "get_workload_source_files", return_value=[("/a", "a")]),
-        patch.object(workload, "source_bundle_hash", return_value="hash"),
-        patch.object(workload, "FilesCatalogBundle", return_value=_catalog()),
-        patch.object(
-            workload, "_create_workload_image_artifact", return_value=artifact
-        ),
-        patch.object(workload, "_create_workload", return_value=wl),
-        patch.object(
-            workload,
-            "_export_workload_endpoints",
-            return_value=PulumiOutputEndpoints(
-                base_endpoint="https://host/", mcp_endpoint="https://host/mcp"
-            ),
-        ),
-        pulumi_stubs(),
-    ):
-        yield wl
-
-
 @pytest.fixture(autouse=True)
 def enclave_entitlement(monkeypatch: pytest.MonkeyPatch) -> Iterator[MagicMock]:
     """Keep the entitlement lookup off the network, and out of the next test.
@@ -229,14 +181,14 @@ class TestWorkloadEntrypoint:
 
     def test_resolve_falls_back_to_default(self) -> None:
         with env(MCP_WORKLOAD_ENTRYPOINT=None):
-            assert (
-                workload._resolve_workload_entrypoint() == workload.DEFAULT_ENTRYPOINT
-            )
+            expected = workload.DEFAULT_ENTRYPOINT
+            actual = WorkloadConfiguration.resolve_workload_entrypoint()
+            assert actual == expected
 
     def test_resolve_uses_explicit_value(self) -> None:
         with env(MCP_WORKLOAD_ENTRYPOINT="python,app.main"):
             expected = ["python", "app.main"]
-            actual = workload._resolve_workload_entrypoint()
+            actual = WorkloadConfiguration.resolve_workload_entrypoint()
             assert actual == expected
 
 
@@ -341,54 +293,6 @@ class TestResolveContainerPort:
         with env(MCP_WORKLOAD_CONTAINER_PORT="9000"):
             expected = 9000
             actual = workload._resolve_container_port()
-            assert actual == expected
-
-
-class TestResolveDockerfileRelativePath:
-    @pytest.mark.parametrize("value", ["none", "false", "0", "NONE"])
-    def test_disabled_values_return_none(self, value: str) -> None:
-        with env(MCP_WORKLOAD_DOCKERFILE_PATH=value):
-            expected = None
-            actual = workload._resolve_dockerfile_relative_path()
-            assert actual == expected
-
-    def test_explicit_path(self) -> None:
-        with env(MCP_WORKLOAD_DOCKERFILE_PATH="custom/Dockerfile"):
-            expected = "custom/Dockerfile"
-            actual = workload._resolve_dockerfile_relative_path()
-            assert actual == expected
-
-    def test_returns_none_when_default_dockerfile_missing(self, tmp_path) -> None:
-        project_dir = tmp_path / "infra" / "infra"
-        with (
-            patch.object(workload, "project_dir", project_dir),
-            env(MCP_WORKLOAD_DOCKERFILE_PATH=None),
-        ):
-            expected = None
-            actual = workload._resolve_dockerfile_relative_path()
-            assert actual == expected
-
-    def test_returns_default_when_dockerfile_exists(self, tmp_path) -> None:
-        project_dir = tmp_path / "infra" / "infra"
-        docker_dir = tmp_path / "infra" / "dr_mcp"
-        docker_dir.mkdir(parents=True)
-        (docker_dir / "Dockerfile").write_text("FROM scratch\n")
-        with (
-            patch.object(workload, "project_dir", project_dir),
-            env(MCP_WORKLOAD_DOCKERFILE_PATH=None),
-        ):
-            expected = "Dockerfile"
-            actual = workload._resolve_dockerfile_relative_path()
-            assert actual == expected
-
-
-class TestDeploymentsApplicationPath:
-    def test_points_to_dr_mcp_sibling(self, tmp_path) -> None:
-        project_dir = tmp_path / "infra" / "infra"
-        project_dir.mkdir(parents=True)
-        with patch.object(workload, "project_dir", project_dir):
-            expected = tmp_path / "infra" / "dr_mcp"
-            actual = workload._deployments_application_path()
             assert actual == expected
 
 
@@ -652,83 +556,6 @@ class TestExportWorkloadEndpoints:
         assert actual == expected
 
 
-class TestCreateWorkloadImageArtifact:
-    def test_uses_provided_dockerfile_path(self, artifact_kwargs: dict) -> None:
-        mock_cls = MagicMock()
-        with (
-            patch.object(workload, "WorkloadImageArtifact", mock_cls),
-            patch.object(workload.pulumi, "ResourceOptions", MagicMock()),
-        ):
-            workload._create_workload_image_artifact(
-                **artifact_kwargs,
-                dockerfile_relative_path="Dockerfile",
-                execution_environment=None,
-            )
-        actual = mock_cls.call_args.kwargs["dockerfile_relative_path"]
-        expected = "Dockerfile"
-        assert actual == expected
-
-    def test_uses_generated_dockerfile(self, artifact_kwargs: dict) -> None:
-        mock_cls = MagicMock()
-        ee = MagicMock(id="ee-id", version_id="ee-ver")
-        with (
-            patch.object(workload, "WorkloadGeneratedImageArtifact", mock_cls),
-            patch.object(workload.pulumi, "ResourceOptions", MagicMock()),
-        ):
-            workload._create_workload_image_artifact(
-                **artifact_kwargs,
-                dockerfile_relative_path=None,
-                execution_environment=ee,
-            )
-        actual = mock_cls.call_args.kwargs["execution_environment_id"]
-        expected = "ee-id"
-        assert actual == expected
-
-    def test_raises_without_execution_environment(self, artifact_kwargs: dict) -> None:
-        with (
-            patch.object(workload.pulumi, "error", MagicMock()),
-            pytest.raises(RuntimeError, match="execution environment is required"),
-        ):
-            workload._create_workload_image_artifact(
-                **artifact_kwargs,
-                dockerfile_relative_path=None,
-                execution_environment=None,
-            )
-
-
-class TestProvisionWorkloadMcpServer:
-    def test_returns_mcp_endpoint_with_provided_dockerfile(self) -> None:
-        with stub_provision(dockerfile="Dockerfile"):
-            actual = workload.provision_workload_mcp_server(
-                mcp_server_asset_name="srv", get_deployments_app_files=list
-            )["mcp_server_mcp_endpoint"]
-        expected = "https://host/mcp"
-        assert actual == expected
-
-    def test_provisions_execution_environment_for_generated_dockerfile(self) -> None:
-        ee = MagicMock(id="ee-id", version_id="ee-ver")
-        with (
-            stub_provision(dockerfile=None),
-            patch.object(
-                workload, "provision_mcp_execution_environment", return_value=ee
-            ),
-        ):
-            actual = workload.provision_workload_mcp_server(
-                mcp_server_asset_name="srv", get_deployments_app_files=list
-            )["execution_environment"]
-        expected = ee
-        assert actual == expected
-
-    def test_raises_without_api_token(self) -> None:
-        with (
-            env(DATAROBOT_ENDPOINT="https://api", DATAROBOT_API_TOKEN=None),
-            pytest.raises(RuntimeError, match="DATAROBOT_API_TOKEN is required"),
-        ):
-            workload.provision_workload_mcp_server(
-                mcp_server_asset_name="srv", get_deployments_app_files=list
-            )
-
-
 class TestProvisionWorkloadMcpServerFromImageUri:
     def test_returns_mcp_endpoint(self) -> None:
         spec = MagicMock()
@@ -776,6 +603,42 @@ class TestProvisionWorkloadMcpServerFromImageUri:
             )
             actual = stubs["export"].call_args_list[0].args
         expected = ("srv Workload Image URI", "img:tag")
+        assert actual == expected
+
+    def test_artifact_probes_the_health_route(self) -> None:
+        build = MagicMock()
+        with (
+            patch.object(workload, "build_artifact_from_image_uri", build),
+            patch.object(workload.pulumi_datarobot, "Artifact"),
+            patch.object(
+                workload,
+                "_create_workload",
+                return_value=MagicMock(endpoint=MockOutput("https://host/")),
+            ),
+            pulumi_stubs(),
+        ):
+            workload.provision_workload_mcp_server_from_image_uri(
+                mcp_server_asset_name="srv", workload_image_uri="img:tag"
+            )
+        actual = build.call_args.kwargs["readiness_probe_path"]
+        expected = "/"
+        assert actual == expected
+
+    def test_passes_the_workload_id_to_the_agent(self) -> None:
+        spec = MagicMock(to_pulumi_args=MagicMock(return_value={"type": "service"}))
+        artifact = MagicMock(artifact_id="art-id")
+        wl = MagicMock(endpoint=MockOutput("https://host/"), id="wid123")
+        with (
+            patch.object(workload, "build_artifact_from_image_uri", return_value=spec),
+            patch.object(workload.pulumi_datarobot, "Artifact", return_value=artifact),
+            patch.object(workload, "_create_workload", return_value=wl),
+            pulumi_stubs(),
+        ):
+            params = workload.provision_workload_mcp_server_from_image_uri(
+                mcp_server_asset_name="srv", workload_image_uri="img:tag"
+            )["mcp_custom_model_runtime_parameters"]
+        actual = [(param.key, param.type, param.value) for param in params]
+        expected = [("MCP_WORKLOAD_ID", "string", "wid123")]
         assert actual == expected
 
 
@@ -857,8 +720,27 @@ class TestWorkloadProvidedDockerfileManager:
             deployment=None,
             mcp_server_mcp_endpoint=ANY,
             mcp_server_base_endpoint=ANY,
-            mcp_custom_model_runtime_parameters=[],
+            mcp_custom_model_runtime_parameters=ANY,
         )
+        assert actual == expected
+
+    def test_passes_the_workload_id_to_the_agent(
+        self, mock_file_bundler, mock_workload_builder
+    ):
+        workload_manager = WorkloadProvidedDockerfileManager(
+            "mcp_name", Path("Dockerfile"), mock_file_bundler, mock_workload_builder
+        )
+
+        output = workload_manager.provision_mcp_server()
+
+        built = (
+            mock_workload_builder.build_from_artifact_image_build_config.return_value
+        )
+        actual = [
+            (param.key, param.type, param.value)
+            for param in output.mcp_custom_model_runtime_parameters
+        ]
+        expected = [("MCP_WORKLOAD_ID", "string", built.id)]
         assert actual == expected
 
 
@@ -929,8 +811,24 @@ class TestWorkloadGeneratedDockerfileManager:
             deployment=None,
             mcp_server_mcp_endpoint=ANY,
             mcp_server_base_endpoint=ANY,
-            mcp_custom_model_runtime_parameters=[],
+            mcp_custom_model_runtime_parameters=ANY,
         )
+        assert actual == expected
+
+    def test_passes_the_workload_id_to_the_agent(
+        self, mock_file_bundler, mock_execution_env, mock_workload_builder
+    ):
+        workload_manager = WorkloadGeneratedDockerfileManager(
+            "mcp_name", mock_execution_env, mock_file_bundler, mock_workload_builder
+        )
+
+        output = workload_manager.provision_mcp_server()
+
+        actual = [
+            (param.key, param.type, param.value)
+            for param in output.mcp_custom_model_runtime_parameters
+        ]
+        expected = [("MCP_WORKLOAD_ID", "string", "wid123")]
         assert actual == expected
 
 
@@ -997,3 +895,20 @@ class TestWorkloadBuilder:
         actual = spec.container_groups[0].containers[0].image_build_config.dockerfile
 
         assert actual is generated_dockerfile_image_build_config
+
+    def test_container_probes_the_health_route(self, mock_artifact_cls):
+        builder = WorkloadBuilder("mcp_name", WorkloadConfiguration())
+
+        builder.build_from_artifact_image_build_config(
+            "artifact-name", "/tmp/src", Mock()
+        )
+        probe = (
+            mock_artifact_cls.call_args.kwargs["spec"]
+            .container_groups[0]
+            .containers[0]
+            .readiness_probe
+        )
+
+        actual = (probe.path, probe.port)
+        expected = ("/", 8080)
+        assert actual == expected

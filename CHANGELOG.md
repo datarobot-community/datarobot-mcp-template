@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased Changes
 
+## 11.14.0
+- Updated `af-component-datarobot-mcp` template component from 0.0.70 to 0.0.89:
+  - Updated datarobot-genai to 0.31.5: the MCP server starts when DataRobot rejects its API key, and tool calls run with the caller's external token.
+  - Added a readiness probe to the MCP server workload, so a replacement waits until the new server is ready.
+  - Documented when an agent can read the XAA settings from the server.
+  - Defaulted the MCP server to the Python 3 MCP environment.
+  - Updated dependencies to address CVE vulnerabilities across multiple packages including aiohttp, cryptography, langchain components, mcp, opentelemetry-api, filelock, pypdf, virtualenv, certifi, authlib, dnspython, and joserfc.
+  - Enabled full CVE-sync and dependabot integration with automerge capabilities.
+  - Fixed server staying down for a minute after a crash.
+  - Removed workload preview deployment.
+  - Added `_agent_runtime_parameters` to support MCP_WORKLOAD_ID.
+- Updated `base` component from dcc1ce0 to 96fd8232b19a2d94b5c797b9eb6184957fea6d40:
+  - Bumped pulumi library version.
+
 ## 11.13.0
 - Updated `base` component from 1d8a24d to dcc1ce08c924fa00b4b0b3ad9022e190b4242fec:
   - Synced the pulumi-datarobot plugin version with the SDK floor and updated default pulumi-datarobot plugin version in taskfile.

@@ -1128,7 +1128,7 @@ requires-dist = [
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.8.0" },
     { name = "pulumi", specifier = ">=3.262.0" },
     { name = "pulumi-command", specifier = ">=1.1.3" },
-    { name = "pulumi-datarobot", specifier = ">=0.12.3" },
+    { name = "pulumi-datarobot", specifier = ">=0.13.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.4.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=6.1.1" },
     { name = "rpdb", specifier = ">=0.2.0" },
@@ -2134,14 +2134,14 @@ wheels = [
 
 [[package]]
 name = "pulumi-datarobot"
-version = "0.12.4"
+version = "0.13.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "parver" },
     { name = "pulumi" },
     { name = "semver" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/09/77/a4bfc408dce07cbc9252e9292a641344772b58705758112b0c295341d128/pulumi_datarobot-0.12.4.tar.gz", hash = "sha256:c3749d0c8709881d36c0bfba6b1b058e786d14dce4d089dc531870f5a5aa1da6", size = 179777, upload-time = "2026-09-23T14:12:12.855Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e3/07/6258fe117746fc487be0d63719f024acd7cbf9aece0b88feb549506f5eb0/pulumi_datarobot-0.13.0.tar.gz", hash = "sha256:d650072e313648f2b3a0a7508dae9cbc5bd73c7bf668fd3442a5ae1fa7b93b4f", size = 186757, upload-time = "2026-10-15T16:59:09.927Z" }
 
 [[package]]
 name = "pure-eval"
