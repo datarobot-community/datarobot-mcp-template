@@ -33,6 +33,8 @@ from datarobot_pulumi_utils.pulumi.stack import PROJECT_NAME
 # ruff from collapsing these onto one line for a short name and then re-wrapping
 # them for a long one, which made `ruff format --check` fail per app name.
 from dr_mcp_clients.workload_api_client import (
+    STARTUP_PROBE_FAILURE_THRESHOLD,
+    STARTUP_PROBE_PERIOD_SECONDS,
     build_artifact_from_image_uri,
 )
 
@@ -47,7 +49,7 @@ from .mcp_api_keys import (
     dr_credential_env_var,
     workload_credential_env_vars,
 )
-from .mcp_bundle import FileBundler
+from .mcp_bundle import FileBundler, ensure_core_source
 from .mcp_cli_configs import tool_flag_env_vars
 from .mcp_oauth_configs import (
     get_workload_mcp_oauth_routes,
@@ -69,7 +71,14 @@ DEFAULT_WORKLOAD_CONTAINER_PORT = 8080
 # drmcp's health route, open without auth. Without a readiness probe a new pod counts as ready before the
 # server listens, and the Workload API readiness gate skips it, so a replacement drops its first requests.
 MCP_HEALTH_PATH = "/"
-DEFAULT_ENTRYPOINT = ["python", "-m", "app.main"]
+MCP_WORKLOAD_READINESS_PATH_ENV = "MCP_WORKLOAD_READINESS_PATH"
+# Generated-Dockerfile builds only (DockerfileProvided images carry their own CMD).
+# start_server.sh rather than `python -m app.main`: the platform's generated build
+# installs the bundle's uv.lock into <bundle>/.venv (from pyproject.toml and uv.lock
+# alone) but knows nothing of the MCP server code. start_server.sh uses that venv,
+# puts the bundle's MCP server code (mcp_core/src) on the import path, then starts the
+# server. It resolves relative to the generated image's WORKDIR, the bundle root.
+DEFAULT_GENERATED_ENTRYPOINT = ["sh", "start_server.sh"]
 DEFAULT_WORKLOAD_MEMORY_BYTES = 512 * 1024 * 1024  # 512 MiB in bytes
 # Org entitlement for Enclave placement.
 COMPUTE_ENCLAVE_ENTITLEMENT = "ENABLE_COMPUTE_ENCLAVE"
@@ -339,6 +348,21 @@ def _agent_runtime_parameters(
     ]
 
 
+def _readiness_probe_path(*, built_from_template: bool) -> str | None:
+    """Return the readiness probe path, or None for no probe (see .env.template).
+
+    An image built from this template answers on ``/``, so it is probed there by
+    default. A prebuilt image (``MCP_WORKLOAD_IMAGE_URI``) may not, so it is probed only
+    when ``MCP_WORKLOAD_READINESS_PATH`` names a path. ``none`` turns the probe off.
+    """
+    configured = os.environ.get(MCP_WORKLOAD_READINESS_PATH_ENV, "").strip()
+    if configured.lower() == "none":
+        return None
+    if configured:
+        return configured
+    return MCP_HEALTH_PATH if built_from_template else None
+
+
 def provision_workload_mcp_server_from_image_uri(
     *,
     mcp_server_asset_name: str,
@@ -360,7 +384,7 @@ def provision_workload_mcp_server_from_image_uri(
         # Only override the image's own entrypoint when explicitly configured.
         entrypoints=_explicit_workload_entrypoint(),
         routes=routes,
-        readiness_probe_path=MCP_HEALTH_PATH,
+        readiness_probe_path=_readiness_probe_path(built_from_template=False),
     )
 
     artifact = pulumi_datarobot.Artifact(
@@ -395,6 +419,11 @@ PROVIDED_DOCKERFILE_BUILD_DIR_IGNORE_PATTERNS = (
     ".ruff_cache",
     "__pycache__",
     "*.pyc",
+    # A developer's local test results.
+    ".coverage",
+    ".coverage.*",
+    "coverage.xml",
+    "htmlcov",
     "tests",
     "test_interactive.py",
     ".coveragerc",
@@ -416,6 +445,11 @@ GENERATED_DOCKERFILE_BUILD_DIR_IGNORE_PATTERNS = (
     ".ruff_cache",
     "__pycache__",
     "*.pyc",
+    # A developer's local test results.
+    ".coverage",
+    ".coverage.*",
+    "coverage.xml",
+    "htmlcov",
     "tests",
     "test_interactive.py",
     ".coveragerc",
@@ -496,7 +530,8 @@ class WorkloadArtifactSpecContainerEnvVar:
 
 @dataclass
 class WorkloadContainerEnvironmentVars:
-    session_secret_key: WorkloadArtifactContainerDataRobotCredentialEnvVar  # requires _session_secret_env_vars()
+    # Only when SESSION_SECRET_KEY is set: the server doesn't read it; a project's own code may.
+    session_secret_key: WorkloadArtifactContainerDataRobotCredentialEnvVar | None = None
     mcp_server_name: str = "datarobot-mcp-server"
     mcp_server_log_level: str = "WARNING"
     app_log_level: str = "INFO"
@@ -545,14 +580,13 @@ class WorkloadContainerEnvironmentVars:
             return str(value.strip().lower() in truthy_values).lower()
 
         session_secret_key_list = _session_secret_env_vars(mcp_server_asset_name)
-        if not session_secret_key_list:
-            raise RuntimeError(
-                "A SESSION_SECRET_KEY is required in your env for deployments."
+        session_secret_key = (
+            WorkloadArtifactContainerDataRobotCredentialEnvVar(
+                name=session_secret_key_list[0]["name"],
+                dr_credential_id=session_secret_key_list[0]["drCredentialId"],
             )
-        session_secret_key_ = session_secret_key_list[0]
-        session_secret_key = WorkloadArtifactContainerDataRobotCredentialEnvVar(
-            name=session_secret_key_["name"],
-            dr_credential_id=session_secret_key_["drCredentialId"],
+            if session_secret_key_list
+            else None
         )
 
         return cls(
@@ -703,7 +737,11 @@ class WorkloadContainerEnvironmentVars:
                 for el in self._mcp_user_credential_runtime_parameters
             ],
             *[el.to_pulumi_object() for el in self._credential_env_vars],
-            self.session_secret_key.to_pulumi_object(),
+            *(
+                [self.session_secret_key.to_pulumi_object()]
+                if self.session_secret_key
+                else []
+            ),
         ]
         if self.otel_collector_base_url:
             env_var_pulumi_objects.append(
@@ -819,7 +857,8 @@ class WorkloadConfiguration:
 
     @classmethod
     def resolve_workload_entrypoint(cls) -> list[str]:
-        return cls._explicit_workload_entrypoint() or list(DEFAULT_ENTRYPOINT)
+        # Only consulted for the generated-Dockerfile build (see DEFAULT_GENERATED_ENTRYPOINT).
+        return cls._explicit_workload_entrypoint() or list(DEFAULT_GENERATED_ENTRYPOINT)
 
 
 class WorkloadBuilder:
@@ -835,6 +874,25 @@ class WorkloadBuilder:
         mcp_source_dir_abs_path: str,
         image_build_config: pulumi_datarobot.ArtifactSpecContainerGroupContainerImageBuildConfigDockerfileArgs,
     ) -> pulumi_datarobot.Workload:
+        probe_path = _readiness_probe_path(built_from_template=True)
+        readiness_probe = (
+            pulumi_datarobot.ArtifactSpecContainerGroupContainerReadinessProbeArgs(
+                path=probe_path,
+                port=self._workload_config.container_port,
+            )
+            if probe_path
+            else None
+        )
+        startup_probe = (
+            pulumi_datarobot.ArtifactSpecContainerGroupContainerStartupProbeArgs(
+                path=probe_path,
+                port=self._workload_config.container_port,
+                period_seconds=STARTUP_PROBE_PERIOD_SECONDS,
+                failure_threshold=STARTUP_PROBE_FAILURE_THRESHOLD,
+            )
+            if probe_path
+            else None
+        )
         mcp_artifact = pulumi_datarobot.Artifact(
             artifact_name,
             name=artifact_name,
@@ -855,10 +913,8 @@ class WorkloadBuilder:
                                     dockerfile=image_build_config
                                 ),
                                 routes=self._workload_config.container_routes,
-                                readiness_probe=pulumi_datarobot.ArtifactSpecContainerGroupContainerReadinessProbeArgs(
-                                    path=MCP_HEALTH_PATH,
-                                    port=self._workload_config.container_port,
-                                ),
+                                readiness_probe=readiness_probe,
+                                startup_probe=startup_probe,
                             ),
                         ],
                     ),
@@ -942,6 +998,7 @@ class WorkloadGeneratedDockerfileManager:
         # never stored in Pulumi state.
         _require_env("DATAROBOT_API_TOKEN")
 
+        ensure_core_source(self._file_bundler.deployment_app_abs_path)
         build_dir_abs_path = self._file_bundler.get_workload_build_dir_abs_path(
             self._build_dir_relative_path, self.mcp_server_asset_name
         )
@@ -1022,6 +1079,7 @@ class WorkloadProvidedDockerfileManager:
         # never stored in Pulumi state.
         _require_env("DATAROBOT_API_TOKEN")
 
+        ensure_core_source(self._file_bundler.deployment_app_abs_path)
         build_dir_abs_path = self._file_bundler.get_workload_build_dir_abs_path(
             self._build_dir_relative_path, self.mcp_server_asset_name
         )

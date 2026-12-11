@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import asyncio
+
 import pulumi
 
 
@@ -25,4 +27,7 @@ class _Mocks(pulumi.runtime.Mocks):
 # Module-level on purpose: this must run before pytest imports the test
 # modules, because infra.infra resolves the active stack and registers
 # Pulumi resources at import time.
+# Pulumi's mocks ask asyncio for the current loop; Python 3.14 no longer creates one
+# implicitly, so give the main thread a loop first.
+asyncio.set_event_loop(asyncio.new_event_loop())
 pulumi.runtime.set_mocks(_Mocks(), stack="unittest", preview=False)

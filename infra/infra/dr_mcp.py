@@ -32,7 +32,14 @@ from . import project_dir, use_case
 from .dr_mcp_infra.deployment import (
     provision_deployment_mcp_server,
 )
-from .dr_mcp_infra.mcp_bundle import FileBundler, normalize_shell_scripts
+from .dr_mcp_infra.mcp_bundle import (
+    CORE_ARCHIVE_NAME,
+    CUSTOM_MODEL_FILE_LIMIT,
+    FileBundler,
+    build_core_archive,
+    ensure_core_source,
+    normalize_shell_scripts,
+)
 from .dr_mcp_infra.mcp_execution_environment import (
     provision_mcp_execution_environment,
 )
@@ -62,56 +69,59 @@ mcp_server_asset_name: str = f"[{PROJECT_NAME}] [dr_mcp]"
 
 deployments_application_path = project_dir.parent / "dr_mcp"
 
+# Each rule names a file or a folder at any depth and is matched against the whole
+# relative path, never against a piece of a name: app/environment.py is not a .env file
+# and app/contests/ is not a tests folder.
+_AT_ANY_DEPTH = r"(?:.*/)?"
+_ANY_NAME = r"[^/]*"
 EXCLUDE_PATTERNS = [
-    re.compile(pattern)
+    re.compile(_AT_ANY_DEPTH + pattern)
     for pattern in [
         # Test and development files
-        r".*tests/.*",
-        r".*\.coverage",
-        r".*coverage\.xml",
-        r".*coveragerc",
-        r".*htmlcov/.*",
-        r".*env",
-        r".pre-commit-config.yaml",
+        r"tests/.*",
+        r"\.coverage(?:\..*)?",
+        r"coverage\.xml",
+        r"\.?coveragerc",
+        r"htmlcov/.*",
+        r"\.env(?:\..*)?",
+        r"\.?venv/.*",
+        r"\.pre-commit-config\.yaml",
         # Cache and temporary files
-        r".*\.DS_Store",
-        r".*\.pyc",
-        r".*\.pyo",
-        r".*\.pyd",
-        r".*\.ruff_cache/.*",
-        r".*\.venv/.*",
-        r".*\.mypy_cache/.*",
-        r".*__pycache__/.*",
-        r".*\.pytest_cache/.*",
-        r".*\.tox/.*",
-        r".*\.nox/.*",
-        r".*\.uv/.*",
+        r"\.DS_Store",
+        _ANY_NAME + r"\.py[cod]",
+        r"\.ruff_cache/.*",
+        r"\.mypy_cache/.*",
+        r"__pycache__/.*",
+        r"\.pytest_cache/.*",
+        r"\.tox/.*",
+        r"\.nox/.*",
+        r"\.uv/.*",
         # Documentation and examples
-        r".*docs/.*",
-        r".*examples/.*",
-        r".*samples/.*",
-        r".*\.md$",
-        r".*\.rst$",
-        r".*\.txt$",
+        r"docs/.*",
+        r"examples/.*",
+        r"samples/.*",
+        _ANY_NAME + r"\.md",
+        _ANY_NAME + r"\.rst",
+        _ANY_NAME + r"\.txt",
         # IDE and editor files
-        r".*\.vscode/.*",
-        r".*\.idea/.*",
-        r".*\.sublime-.*",
-        r".*\.vim/.*",
+        r"\.vscode/.*",
+        r"\.idea/.*",
+        _ANY_NAME + r"\.sublime-" + _ANY_NAME,
+        r"\.vim/.*",
         # OS specific files
-        r".*Thumbs\.db",
-        r".*desktop\.ini",
-        r".*\.swp",
-        r".*\.swo",
-        r".*~$",
+        r"Thumbs\.db",
+        r"desktop\.ini",
+        _ANY_NAME + r"\.swp",
+        _ANY_NAME + r"\.swo",
+        _ANY_NAME + r"~",
         # Build artifacts
-        r".*build/.*",
-        r".*dist/.*",
-        r".*egg-info/.*",
-        r".*\.egg/.*",
+        r"build/.*",
+        r"dist/.*",
+        _ANY_NAME + r"egg-info/.*",
+        _ANY_NAME + r"\.egg/.*",
         # Logs
-        r".*\.log$",
-        r".*logs/.*",
+        _ANY_NAME + r"\.log",
+        r"logs/.*",
     ]
 ]
 
@@ -168,6 +178,19 @@ def get_deployments_app_files() -> list[tuple[str, str]]:
         "uv.lock",
     ]
     source_files = []
+    # The MCP server source (mcp_core/src), packed into one file because of the file
+    # limit above; start_server.sh unpacks it. The server cannot start without it, so a
+    # missing folder stops the deploy here. One archive per stack, so two stacks
+    # deployed from one checkout never write the same file.
+    bundler = FileBundler(deployments_application_path, project_dir)
+    core_archive = build_core_archive(
+        ensure_core_source(deployments_application_path),
+        bundler.get_workload_build_dir_abs_path(
+            ".build/custom_model", mcp_server_asset_name
+        )
+        / CORE_ARCHIVE_NAME,
+    )
+    source_files.append((str(core_archive), CORE_ARCHIVE_NAME))
     # Add essential files
     for essential_file in essential_files:
         file_path = deployments_application_path / essential_file
@@ -186,7 +209,7 @@ def get_deployments_app_files() -> list[tuple[str, str]]:
         (file_path, file_name)
         for file_path, file_name in source_files
         if not any(
-            exclude_pattern.match(file_name) for exclude_pattern in EXCLUDE_PATTERNS
+            exclude_pattern.fullmatch(file_name) for exclude_pattern in EXCLUDE_PATTERNS
         )
     ]
 
@@ -197,6 +220,14 @@ def get_deployments_app_files() -> list[tuple[str, str]]:
         if file_name not in seen_files:
             seen_files.add(file_name)
             unique_source_files.append((file_path_, file_name))
+    if len(unique_source_files) > CUSTOM_MODEL_FILE_LIMIT:
+        pulumi.warn(
+            f"The custom model bundle holds {len(unique_source_files)} files, and a "
+            f"custom model version takes at most {CUSTOM_MODEL_FILE_LIMIT} by default: "
+            "DataRobot may refuse it. Put some modules under app/ together, or deploy "
+            "on the Workload API (ENABLE_MCP_ON_WORKLOAD_API=true), which has no such "
+            "limit."
+        )
     return normalize_shell_scripts(unique_source_files)
 
 

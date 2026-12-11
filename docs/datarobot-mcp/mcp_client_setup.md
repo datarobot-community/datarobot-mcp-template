@@ -404,7 +404,12 @@ OTEL_ENTITY_ID=your-entity-id
 
 ### Feature flag validation
 
-If your deployment depends on specific DataRobot features, add feature flag files under `infra/feature_flags/` so deployment fails early when required capabilities are unavailable.
+If your deployment depends on specific DataRobot features, add feature flag files under `infra/feature_flags/` so deployment fails early when required capabilities are unavailable. A file lists one feature per line; the template ships one that asks for `ENABLE_GENAI_EXPERIMENTATION`:
+
+```yaml
+---
+ENABLE_GENAI_EXPERIMENTATION: true
+```
 
 ### OAuth resource-server authentication
 

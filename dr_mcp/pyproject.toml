@@ -3,24 +3,39 @@
 name = "dr_mcp"
 # Recipe release pipeline owns this version (not the component template).
 # copier: skip
-version = "11.14.0"
+version = "11.15.0"
 description = "DataRobot MCP Server"
-requires-python = ">=3.11, <3.14"
+# 3.11.5: the first 3.11 the patched soupsieve (a cve-sync floor) supports.
+requires-python = ">=3.11.5, <3.16"
+# Keep this in lockstep with the "[DataRobot] Python 3 MCP" execution environment
+# (datarobot-user-models/public_dropin_environments/python3_mcp): it bakes the same
+# third-party versions, so a deployment on it has nothing to install at start.
 dependencies = [
-    "datarobot-genai[drmcp]>=0.31.5,<0.32.0",
+    # The MCP server code with every builtin tool family. It is source in this folder
+    # (mcp_core/); this line brings in the third-party packages it needs. See
+    # [tool.uv.sources].
+    "datarobot-genai-mcp[drmcp,drtools]",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest-cov>=6.2.1",
-    "pytest>=8.0.0",
+    "pytest>=9.0.3",
     "ruff>=0.3.0",
     "mypy>=1.8.0",
     "pydantic>=2.6.3",
     "pytest-asyncio>=0.23.5",
     "pre-commit>=3.6.0",
     "types-requests>=2.31.0",
-    "click>=8.3.0",
+    "click>=8.3.3",
+    # test_interactive.py's LLM clients (datarobot_genai_mcp.drmcp.test_utils); the lean
+    # [drmcp] extra no longer carries openai.
+    "openai>=2.30.0,<3.0.0",
+    # The template's own tests of mcp_core run in this environment, on the versions this app ships.
+    "pytest-xdist>=3.5.0",
+    "responses>=0.25.8",
+    "aioresponses>=0.7.8",
+    "respx>=0.22.0",
 ]
 # Additional dependencies required to run the agent in DataRobot Agentic playground
 agentic_playground = [
@@ -33,6 +48,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
 
+# What `uv sync` on your machine puts on the import path: this folder, and the MCP server
+# code in mcp_core/src (see [tool.uv.sources]).
+[tool.hatch.build]
+dev-mode-dirs = [".", "mcp_core/src"]
+
 # Identifies this template to the af-component CLI and to cve-sync, which pairs
 # it with its policy/copier.yaml entry on `type`. cve-sync reads it before
 # rendering, so keep it outside any jinja conditional.
@@ -42,6 +62,8 @@ type = "mcp"
 [tool.uv]
 # Managed by cve-sync. Do not hand-edit between the markers: `cve-sync sync`
 # rewrites everything inside them from policy. Keep notes above the begin marker.
+# Kept right after [tool.uv]: a table between the two makes [tool.uv] an out-of-order
+# table, which cve-sync's resync cannot splice.
 # cve-sync:begin
 constraint-dependencies = [
     "aiohttp>=3.14.4",
@@ -50,7 +72,7 @@ constraint-dependencies = [
     "certifi>=2026.10.19",
     "click>=8.3.3",
     "cryptography>=50.0.0",
-    "dnspython>=2.9.0",
+    "dnspython>=2.9.2",
     "filelock>=4.2.1",
     "fsspec>=2026.6.0",
     "idna>=3.15",
@@ -58,7 +80,7 @@ constraint-dependencies = [
     "mcp>=1.30.0",
     "multidict>=6.9.1",
     "openai>=2.30.0",
-    "opentelemetry-api>=1.45.1",
+    "opentelemetry-api>=1.45.2",
     "pyarrow>=23.0.1",
     "pydantic-settings>=2.14.2",
     "pygments>=2.20.0",
@@ -67,12 +89,21 @@ constraint-dependencies = [
     "pytest>=9.0.3",
     "python-multipart>=0.0.31",
     "requests>=2.33.0",
-    "soupsieve>=2.9.0",
+    "soupsieve>=4.0.1",
     "starlette>=1.3.1",
     "urllib3>=2.8.0",
     "virtualenv>=21.14.13",
 ]
 # cve-sync:end
+
+[tool.uv.sources]
+# The MCP server code is plain source in mcp_core/, inside this folder so it travels with
+# every deployment. `package = false`: uv installs what the code needs and never the code
+# itself, so an install step works with only this file and uv.lock present. DataRobot's
+# own workload build runs exactly that. The code is found on the import path instead:
+# start_server.sh and the Dockerfile add mcp_core/src, and on your machine the editable
+# install of this app does (dev-mode-dirs above), so an edit takes effect at once.
+datarobot-genai-mcp = { path = "mcp_core", package = false }
 
 [tool.ruff]
 # Exclude a variety of commonly ignored directories.
@@ -103,6 +134,10 @@ exclude = [
   "node_modules",
   "site-packages",
   "venv",
+  # DataRobot's FIPS guard, kept verbatim from datarobot-user-models (python3_mcp/fips).
+  "fips",
+  # The MCP server code has its own lint settings (mcp_core/pyproject.toml): `task lint-core`.
+  "mcp_core",
 ]
 
 # Same as Black.
@@ -164,6 +199,8 @@ exclude = """(?x)(
     | .venv/
     | .cache
     | e2e/
+    | fips/   # DataRobot's FIPS guard, kept verbatim
+    | mcp_core/   # checked with its own settings: `task lint-core`
   )"""
 check_untyped_defs = true
 disallow_any_generics = true

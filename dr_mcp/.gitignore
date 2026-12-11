@@ -187,3 +187,13 @@ temp.txt
 # so an existing local copy does not turn up as untracked — delete it once its
 # values have moved to .env.
 oauth-config.yaml
+
+# The MCP server code (mcp_core) is source: none of the generic rules above (lib/, build/,
+# dist/, env/, *.log ...) may hide a file in it. Only its caches stay ignored.
+!mcp_core/src/**
+mcp_core/src/**/__pycache__/
+mcp_core/src/**/*.py[cod]
+# It has no lock of its own: the app's uv.lock, one folder up, covers it. One appears when
+# a uv command is run inside mcp_core without `--project ..`.
+mcp_core/uv.lock
+

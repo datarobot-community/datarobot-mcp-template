@@ -49,5 +49,9 @@ header:
     - '**/*.json'
     - '**/*.md'
     - '**/py.typed'
+    # The MCP server code and the FIPS guard come with the template as they are:
+    # their headers are checked where that code is maintained.
+    - '**/mcp_core/**'
+    - '**/fips/**'
 
   comment: on-failure

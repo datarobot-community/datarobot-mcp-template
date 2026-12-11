@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Set
 
 import yaml
-from datarobot_genai.drmcp.core.dr_mcp_server import DataRobotMCPServer
-from datarobot_genai.drmcp.core.mcp_instance import mcp
+from datarobot_genai_mcp.drmcp.core.dr_mcp_server import DataRobotMCPServer
+from datarobot_genai_mcp.drmcp.core.mcp_instance import mcp
 
 from dev_tools.lineage.entities import (
     UserMCPPromptMetadata,

@@ -13,6 +13,7 @@ The generated project includes the MCP server application, supporting developmen
 │   │   │   └── user_credentials.py
 │   │   ├── prompts/
 │   │   ├── resources/
+│   │   ├── routes/
 │   │   ├── tests/
 │   │   │   ├── integration/
 │   │   │   └── unit/
@@ -20,6 +21,8 @@ The generated project includes the MCP server application, supporting developmen
 │   │   │   └── user_tools.py
 │   │   └── main.py
 │   ├── dev_tools/
+│   ├── fips/
+│   ├── mcp_core/
 │   ├── Dockerfile
 │   ├── .dockerignore
 │   ├── docs/
@@ -27,6 +30,7 @@ The generated project includes the MCP server application, supporting developmen
 │   ├── .env.template
 │   ├── pyproject.toml
 │   ├── pytest.ini
+│   ├── start_server.sh
 │   ├── Taskfile.yaml
 │   ├── test_interactive.py
 │   └── uv.lock
@@ -38,10 +42,13 @@ The application is organized by responsibility:
 
 - `app/core/` contains configuration, credentials, and lifecycle hooks.
 - `app/tools/` contains MCP tools, including the sample user tool.
-- `app/prompts/` and `app/resources/` are loaded automatically for custom prompts and resources.
-- `app/tests/` contains integration and unit tests for the application code.
+- `app/prompts/`, `app/resources/` and `app/routes/` are loaded automatically for custom prompts, resources and HTTP routes.
+- `app/tests/` is where tests for the application code go. Add your own there.
+- `mcp_core/` contains the MCP server's own code, as source: the `datarobot_genai_mcp` Python package. It is never installed; every run imports it from this folder. Add to the server from `app/` instead of editing it; see [Extending the server](extending_the_server.md).
+- `start_server.sh` starts the server in every deployment: it puts `mcp_core/src` on the Python path and makes sure the packages in `uv.lock` are installed.
+- `fips/` holds the files the Docker image uses to enforce FIPS 140-3.
 - `dev_tools/` contains auxiliary developer utilities.
-- `Dockerfile` and `.dockerignore` define container builds. The app root is the Docker context for custom execution-environment builds; `.dockerignore` keeps EE images deps-only, while workload-docker builds use a copy of the app directory staged under `.build/workload`.
+- `Dockerfile` and `.dockerignore` define container builds. The app root is the Docker context for custom execution-environment builds; `.dockerignore` keeps EE images deps-only, while workload-docker builds use a copy of the app directory staged under `.build/workload`. The base image is a tag, not a digest, so fixes to it arrive at the next build; for reproducible builds, pin a digest with `--build-arg BASE_IMAGE=<image>:<tag>@sha256:<digest>`.
 
 This structure keeps runtime code, documentation, and support tooling separate while still making them easy to navigate.
 
@@ -78,7 +85,7 @@ Run `task workload-deployment-flag-check` (invoked automatically by `task instal
 | Variable | Description | Default |
 |---|---|---|
 | `ENABLE_MCP_ON_WORKLOAD_API` | Opt in to Workload API deployment instead of serverless | `false` |
-| `DATAROBOT_DEFAULT_MCP_EXECUTION_ENVIRONMENT` | Reuse an existing execution environment instead of building one. Applies to serverless deployments and to Workload deployments using a generated Dockerfile; has no effect on the default Workload path, which uses a provided Dockerfile | None&mdash;builds a new execution environment |
+| `DATAROBOT_DEFAULT_MCP_EXECUTION_ENVIRONMENT` | Reuse an existing execution environment instead of building one: a platform name such as `[DataRobot] Python 3 MCP`, a 24-character id, or your own environment's exact name (the newest one when several share it). A DataRobot environment this installation does not have builds a new one, with a warning; any other name that is not found stops the deploy with an error saying how to fix it. Applies to serverless deployments and to Workload deployments using a generated Dockerfile; has no effect on the default Workload path, which uses a provided Dockerfile and never calls the `executionEnvironments` API | None&mdash;builds a new execution environment |
 | `DATAROBOT_DEFAULT_MCP_EXECUTION_ENVIRONMENT_VERSION_ID` | Version of the reused execution environment; only applies when `DATAROBOT_DEFAULT_MCP_EXECUTION_ENVIRONMENT` is set | None |
 | `DATAROBOT_MCP_EXECUTION_ENVIRONMENT_NAME` | Name for a newly built execution environment; only applies when `DATAROBOT_DEFAULT_MCP_EXECUTION_ENVIRONMENT` is empty | `[{pulumi stack}] [{app name}]` |
 | `MCP_WORKLOAD_DOCKERFILE_PATH` | Dockerfile path, relative to the app directory (staged under `.build/workload`), for a Workload provided-Dockerfile build; set to `none` to use a generated Dockerfile instead | `Dockerfile` |
@@ -103,6 +110,29 @@ Run `task workload-deployment-flag-check` (invoked automatically by `task instal
 | `MCP_SERVER_REGISTER_DYNAMIC_PROMPTS_ON_STARTUP` | Register discovered prompts during startup | `false` |
 | `MCP_SERVER_PROMPT_REGISTRATION_DUPLICATE_BEHAVIOR` | How to handle duplicate prompt names | `warn` |
 
+### Tool family settings
+
+The server ships 14 tool families, and every one is off by default. Turn a family on with its own variable set to `true`. The following table lists them:
+
+| Family | Variable |
+|---|---|
+| Predictive modeling | `ENABLE_PREDICTIVE_TOOLS` |
+| DataRobot documentation search | `ENABLE_DR_DOCS_TOOLS` |
+| Use Cases | `ENABLE_USE_CASE_TOOLS` |
+| Vector databases | `ENABLE_VDB_TOOLS` |
+| Workload API | `ENABLE_WORKLOAD_TOOLS` |
+| Files API | `ENABLE_FILES_API_TOOLS` |
+| Code execution | `ENABLE_CODE_EXECUTION_TOOLS` |
+| Optimization | `ENABLE_OPTIMIZATION_TOOLS` |
+| Jira | `ENABLE_JIRA_TOOLS` |
+| Confluence | `ENABLE_CONFLUENCE_TOOLS` |
+| Google Drive | `ENABLE_GDRIVE_TOOLS` |
+| Microsoft Graph | `ENABLE_MICROSOFT_GRAPH_TOOLS` |
+| Perplexity | `ENABLE_PERPLEXITY_TOOLS` |
+| Tavily | `ENABLE_TAVILY_TOOLS` |
+
+`MCP_CLI_CONFIGS` is a comma-separated shortcut for the same switches. It accepts `predictive`, `dr_docs`, `use_case`, `vdb`, `workload`, `files_api`, `code_execution`, `optimization`, `jira`, `confluence`, `gdrive`, `microsoft_graph`, `perplexity`, `tavily`, `dynamic_tools`, and `dynamic_prompts`. When it is set, every option it doesn't list is turned off, unless that option's own variable is set. An empty value turns them all off.
+
 ### OpenTelemetry settings
 
 | Variable | Description | Default |
@@ -112,16 +142,6 @@ Run `task workload-deployment-flag-check` (invoked automatically by `task instal
 | `OTEL_ENTITY_ID` | Entity ID attached to traces | None |
 | `OTEL_ENABLED_HTTP_INSTRUMENTORS` | Enable HTTP instrumentation | `false` |
 | `OTEL_ATTRIBUTES` | Custom trace attributes as JSON | `{}` |
-
-### AWS settings
-
-| Variable | Description | Default |
-|---|---|---|
-| `AWS_ACCESS_KEY_ID` | AWS access key | None |
-| `AWS_SECRET_ACCESS_KEY` | AWS secret key | None |
-| `AWS_SESSION_TOKEN` | AWS session token | None |
-| `AWS_PREDICTIONS_S3_BUCKET` | S3 bucket for predictions | None |
-| `AWS_PREDICTIONS_S3_PREFIX` | S3 prefix for predictions | None |
 
 ### OAuth and resource server settings
 

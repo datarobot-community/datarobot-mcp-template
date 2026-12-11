@@ -28,6 +28,10 @@ TOOL_FLAGS: list[tuple[str, str]] = [
     ("ENABLE_PERPLEXITY_TOOLS", "perplexity"),
     ("ENABLE_TAVILY_TOOLS", "tavily"),
     ("ENABLE_DR_DOCS_TOOLS", "dr_docs"),
+    ("ENABLE_USE_CASE_TOOLS", "use_case"),
+    ("ENABLE_VDB_TOOLS", "vdb"),
+    ("ENABLE_WORKLOAD_TOOLS", "workload"),
+    ("ENABLE_FILES_API_TOOLS", "files_api"),
 ]
 
 DYNAMIC_FLAGS: list[tuple[str, str]] = [

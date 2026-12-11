@@ -15,24 +15,24 @@ jobs:
       pull-requests: write
     strategy:
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     defaults:
       run:
         working-directory: infra
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # Ref: https://docs.astral.sh/uv/guides/integration/github/#installation
       - name: Setup uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           working-directory: infra
           python-version: ${{ matrix.python-version }}
 
       - name: Install Taskfile
-        uses: arduino/setup-task@v3
+        uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52  # v3.0.0
         with:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
@@ -52,9 +52,14 @@ jobs:
           task unit
           echo "coverage_report_exists=$([ -f coverage.xml ] && echo true || echo false)" >> $GITHUB_OUTPUT
 
+      # The deploy e2e's stdlib helpers (context hash, environment reuse, orphan sweep).
+      - name: Run E2E Helper Tests
+        working-directory: infra
+        run: uv run pytest ../fixtures/e2e/tests
+
       - name: Get Cover
         if: steps.run_unit_tests.outputs.coverage_report_exists == 'true' && github.event_name == 'pull_request'
-        uses: orgoro/coverage@v3.3
+        uses: orgoro/coverage@71cf993a407154ad9d8dd027c88a374b0ed002a9  # v3.3
         with:
           coverageFile: infra/coverage.xml
           token: ${{ secrets.GITHUB_TOKEN }}

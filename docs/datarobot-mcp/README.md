@@ -92,8 +92,10 @@ The agent's side of the connection is described in `docs/agent/mcp.md`.
 | [Server architecture](mcp_server_architecture.md) | Project structure and full configuration reference |
 | [Dynamic tool registration](dynamic_tool_registration.md) | Turn DataRobot deployments into tools automatically |
 | [Custom tools](custom_tools.md) | Author domain-specific tools |
+| [Extending the server](extending_the_server.md) | Add prompts, resources, HTTP routes and middleware from your own files, without editing the server's code |
 | [Deployment info tools](deployment_info_tools.md) | Query deployment features and build prediction datasets |
 | [OAuth authentication](oauth_authentication.md) | Configure resource-server OAuth, scopes, and Cross-Application Access |
+| [Upgrading an older project](upgrading.md) | Take this version into a project made from template 11.14 or older, or from MCP component 0.0.89 or older |
 
 ## Development
 

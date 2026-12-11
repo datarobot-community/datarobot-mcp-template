@@ -55,6 +55,13 @@ def test_image_uri_pulumi_args_use_the_provider_shape():
         {"path": "/.well-known/oauth-protected-resource", "auth": "disabled"}
     ]
     assert container["readiness_probe"] == {"path": "/", "port": 8080}
+    # Five minutes to start: the readiness probe alone gives a container 30 seconds.
+    assert container["startup_probe"] == {
+        "path": "/",
+        "port": 8080,
+        "period_seconds": 5,
+        "failure_threshold": 60,
+    }
     assert container["environment_vars"] == [
         {"name": "MCP_SERVER_NAME", "value": "demo"},
         {
@@ -78,6 +85,7 @@ def test_image_uri_pulumi_args_omit_entrypoints_unless_set():
     assert "entrypoints" not in container
     assert "routes" not in container
     assert "readiness_probe" not in container
+    assert "startup_probe" not in container
 
     spec_with = build_artifact_from_image_uri(
         artifact_name="mcp-server",

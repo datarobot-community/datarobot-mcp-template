@@ -27,16 +27,16 @@ import asyncio
 import json
 import os
 import traceback
-from typing import Any
 
-from datarobot_genai.drmcp import (
+from datarobot_genai_mcp.drmcp import (
     DRLLMGatewayMCPClient,
     get_dr_mcp_server_url,
     get_headers,
 )
 from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
-from mcp.shared.context import RequestContext
+from mcp.client.session import ClientRequestContext
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import create_mcp_http_client
 from mcp.types import ElicitRequestParams, ElicitResult
 
 
@@ -80,11 +80,11 @@ async def test_mcp_interactive() -> None:
 
     # Elicitation handler: prompt user for required values
     async def elicitation_handler(
-        context: RequestContext[ClientSession, Any], params: ElicitRequestParams
+        context: ClientRequestContext, params: ElicitRequestParams
     ) -> ElicitResult:
         print(f"\n📋 Elicitation Request: {params.message}")
-        if hasattr(params, "requestedSchema") and params.requestedSchema:
-            print(f"   Schema: {params.requestedSchema}")
+        if schema := getattr(params, "requested_schema", None):
+            print(f"   Schema: {schema}")
 
         while True:
             try:
@@ -101,10 +101,13 @@ async def test_mcp_interactive() -> None:
             print("   Please enter a value or 'decline'/'cancel'")
 
     try:
-        async with streamablehttp_client(
-            url=mcp_server_url,
-            headers=get_headers(),
-        ) as (read_stream, write_stream, _):
+        async with (
+            create_mcp_http_client(headers=get_headers()) as http_client,
+            streamable_http_client(mcp_server_url, http_client=http_client) as (
+                read_stream,
+                write_stream,
+            ),
+        ):
             async with ClientSession(
                 read_stream,
                 write_stream,

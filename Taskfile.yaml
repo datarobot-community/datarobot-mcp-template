@@ -62,3 +62,34 @@ tasks:
       - echo "Running pulumi destroy"
       - task infra:destroy
     silent: true
+
+  validate-windows-compatibility:
+    desc: "🪟 Check that no tracked file name is illegal on Windows"
+    cmds:
+      - cmd: |
+          echo "Scanning tracked files for names Windows can't check out..."
+          # core.quotePath=false: print non-ASCII names as they are, not as quoted escapes.
+          failures=$(git -c core.quotePath=false ls-files | while IFS= read -r f; do
+            if printf '%s' "$f" | grep -q '[<>:"|?*\\]'; then
+              echo "$f (character <>:\"|?*\\)"
+              continue
+            fi
+            # Every folder and the file itself: Windows refuses each of them.
+            printf '%s\n' "$f" | tr '/' '\n' | while IFS= read -r part; do
+              stem_upper=$(printf '%s' "${part%%.*}" | tr '[:lower:]' '[:upper:]')
+              if printf '%s' "$part" | grep -qE '[ .]$'; then
+                echo "$f (\"$part\" ends with a dot or space)"
+              elif printf '%s' "$stem_upper" | grep -qE '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$'; then
+                echo "$f (\"$part\" is a reserved name)"
+              fi
+            done
+          done)
+          total=$(git ls-files | wc -l | tr -d ' ')
+          if [ -n "$failures" ]; then
+            echo "Windows-incompatible file names:"
+            echo "$failures"
+            echo "Checked $total files, $(echo "$failures" | wc -l | tr -d ' ') incompatible. Rename them."
+            exit 1
+          fi
+          echo "Checked $total files, 0 incompatible."
+        platforms: [linux, darwin]

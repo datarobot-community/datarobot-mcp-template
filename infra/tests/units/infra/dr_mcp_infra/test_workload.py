@@ -181,7 +181,7 @@ class TestWorkloadEntrypoint:
 
     def test_resolve_falls_back_to_default(self) -> None:
         with env(MCP_WORKLOAD_ENTRYPOINT=None):
-            expected = workload.DEFAULT_ENTRYPOINT
+            expected = workload.DEFAULT_GENERATED_ENTRYPOINT
             actual = WorkloadConfiguration.resolve_workload_entrypoint()
             assert actual == expected
 
@@ -297,10 +297,9 @@ class TestResolveContainerPort:
 
 
 class TestWorkloadConstants:
-    def test_default_entrypoint(self) -> None:
-        expected = ["python", "-m", "app.main"]
-        actual = workload.DEFAULT_ENTRYPOINT
-        assert actual == expected
+    def test_generated_builds_start_through_start_server(self) -> None:
+        # The generated build installs nothing from the bundle: start_server.sh syncs it.
+        assert workload.DEFAULT_GENERATED_ENTRYPOINT == ["sh", "start_server.sh"]
 
     def test_container_name(self) -> None:
         expected = "mcp-server"
@@ -605,7 +604,11 @@ class TestProvisionWorkloadMcpServerFromImageUri:
         expected = ("srv Workload Image URI", "img:tag")
         assert actual == expected
 
-    def test_artifact_probes_the_health_route(self) -> None:
+    def test_artifact_probes_the_configured_route(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A prebuilt image is probed only on the path MCP_WORKLOAD_READINESS_PATH names.
+        monkeypatch.setenv("MCP_WORKLOAD_READINESS_PATH", "/health")
         build = MagicMock()
         with (
             patch.object(workload, "build_artifact_from_image_uri", build),
@@ -621,7 +624,7 @@ class TestProvisionWorkloadMcpServerFromImageUri:
                 mcp_server_asset_name="srv", workload_image_uri="img:tag"
             )
         actual = build.call_args.kwargs["readiness_probe_path"]
-        expected = "/"
+        expected = "/health"
         assert actual == expected
 
     def test_passes_the_workload_id_to_the_agent(self) -> None:
@@ -691,6 +694,9 @@ class TestWorkloadProvidedDockerfileManager:
         file_bundler.setup_dir_for_artifact_provided_dockerfile.return_value = (
             tmp_path / ".build"
         )
+        # A deploy stops when the app has no MCP server code.
+        file_bundler.deployment_app_abs_path = tmp_path / "dr_mcp"
+        (tmp_path / "dr_mcp/mcp_core/src/datarobot_genai_mcp").mkdir(parents=True)
         return file_bundler
 
     @pytest.fixture
@@ -761,6 +767,9 @@ class TestWorkloadGeneratedDockerfileManager:
         file_bundler.setup_dir_for_artifact_provided_dockerfile.return_value = (
             tmp_path / ".build"
         )
+        # A deploy stops when the app has no MCP server code.
+        file_bundler.deployment_app_abs_path = tmp_path / "dr_mcp"
+        (tmp_path / "dr_mcp/mcp_core/src/datarobot_genai_mcp").mkdir(parents=True)
         return file_bundler
 
     @pytest.fixture
@@ -911,4 +920,74 @@ class TestWorkloadBuilder:
 
         actual = (probe.path, probe.port)
         expected = ("/", 8080)
+        assert actual == expected
+
+    def test_container_gets_five_minutes_to_start(self, mock_artifact_cls):
+        builder = WorkloadBuilder("mcp_name", WorkloadConfiguration())
+
+        builder.build_from_artifact_image_build_config(
+            "artifact-name", "/tmp/src", Mock()
+        )
+        probe = (
+            mock_artifact_cls.call_args.kwargs["spec"]
+            .container_groups[0]
+            .containers[0]
+            .startup_probe
+        )
+
+        actual = (
+            probe.path,
+            probe.port,
+            probe.period_seconds * probe.failure_threshold,
+        )
+        expected = ("/", 8080, 300)
+        assert actual == expected
+
+    def test_no_startup_probe_without_a_readiness_path(
+        self, mock_artifact_cls, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv("MCP_WORKLOAD_READINESS_PATH", "none")
+        builder = WorkloadBuilder("mcp_name", WorkloadConfiguration())
+
+        builder.build_from_artifact_image_build_config(
+            "artifact-name", "/tmp/src", Mock()
+        )
+        container = (
+            mock_artifact_cls.call_args.kwargs["spec"].container_groups[0].containers[0]
+        )
+
+        actual = (container.readiness_probe, container.startup_probe)
+        expected = (None, None)
+        assert actual == expected
+
+
+class TestReadinessProbePath:
+    """MCP_WORKLOAD_READINESS_PATH, as .env.template documents it."""
+
+    @pytest.mark.parametrize(
+        ("configured", "built_from_template", "expected"),
+        [
+            (None, True, "/"),  # this template's image answers on "/"
+            (None, False, None),  # a prebuilt image may not: no probe unless asked
+            ("/ready", True, "/ready"),
+            ("/ready", False, "/ready"),
+            ("none", True, None),
+            ("NONE", False, None),
+            ("  ", True, "/"),
+        ],
+    )
+    def test_path(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        configured: str | None,
+        built_from_template: bool,
+        expected: str | None,
+    ) -> None:
+        if configured is None:
+            monkeypatch.delenv("MCP_WORKLOAD_READINESS_PATH", raising=False)
+        else:
+            monkeypatch.setenv("MCP_WORKLOAD_READINESS_PATH", configured)
+
+        actual = workload._readiness_probe_path(built_from_template=built_from_template)
+
         assert actual == expected

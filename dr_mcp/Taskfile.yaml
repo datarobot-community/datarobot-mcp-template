@@ -225,23 +225,39 @@ tasks:
 
   integration:
     desc: "Run integration tests"
+    vars:
+      TEST_PATH:
+        sh: if [ -d app/tests/integration ]; then printf '%s' app/tests/integration/; fi
     cmds:
       - echo "Running integration tests"
       - >-
-        {{.UV_CMD}} sync --all-extras && {{.UV_CMD}} run pytest {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}app/tests/integration/{{end}}
-        -s -vv
+        {{if or .CLI_ARGS .TEST_PATH}}{{.UV_CMD}} sync --all-extras && {{.UV_CMD}} run pytest {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}{{.TEST_PATH}}{{end}}
+        -s -vv{{else}}echo "No integration tests yet. Add yours under app/tests/integration/."{{end}}
     silent: true
 
   unit:
     desc: "Run unit tests"
     vars:
-      TEST_PATH: app/tests/unit/ tests/units/
+      # Only the test folders this project has, so the task passes before the first test exists.
+      TEST_PATH:
+        sh: for d in app/tests/unit tests/units; do if [ -d "$d" ]; then printf '%s/ ' "$d"; fi; done
     cmds:
       - rm -rf .coverage .coverage.xml htmlcov
       - echo "Running unit tests"
       - >-
-        {{.UV_CMD}} sync --all-extras && {{.UV_CMD}} run pytest {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}{{.TEST_PATH}}{{end}}
-        --cov=app --cov-report=xml --cov-report=html --cov-report=term-missing -s -vv
+        {{if or .CLI_ARGS .TEST_PATH}}{{.UV_CMD}} sync --all-extras && {{.UV_CMD}} run pytest {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}{{.TEST_PATH}}{{end}}
+        --cov=app --cov-report=xml --cov-report=html --cov-report=term-missing -s -vv{{else}}echo "No unit tests yet. Add
+        yours under app/tests/unit/."{{end}}
+    silent: true
+
+  lint-core:
+    desc: "🧹 Check the MCP server code (mcp_core) with its own lint settings"
+    dir: mcp_core
+    cmds:
+      - "{{.UV_CMD}} sync --project .. --all-extras"
+      - "{{.UV_CMD}} run --project .. ruff format --check ."
+      - "{{.UV_CMD}} run --project .. ruff check ."
+      - "{{.UV_CMD}} run --project .. mypy --check-untyped-defs --no-site-packages src"
     silent: true
 
   test-interactive:

@@ -16,6 +16,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 WORKLOAD_ARTIFACT_TYPE = "mcp"
+# How long a new container may take to answer before the platform calls the workload
+# errored: 60 tries, 5 seconds apart. The readiness probe alone gives it the platform's
+# defaults, 3 tries 10 seconds apart, and a server on a small bundle can need longer.
+STARTUP_PROBE_PERIOD_SECONDS = 5
+STARTUP_PROBE_FAILURE_THRESHOLD = 60
 
 
 @dataclass
@@ -107,6 +112,12 @@ class WorkloadArtifactSpecFromImageUri:
             args["readiness_probe"] = {
                 "path": container.readiness_probe_path,
                 "port": container.port,
+            }
+            args["startup_probe"] = {
+                "path": container.readiness_probe_path,
+                "port": container.port,
+                "period_seconds": STARTUP_PROBE_PERIOD_SECONDS,
+                "failure_threshold": STARTUP_PROBE_FAILURE_THRESHOLD,
             }
         return args
 

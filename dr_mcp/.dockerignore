@@ -8,6 +8,8 @@
 # not this .dockerignore, so excluding app/ here does not affect workload images.
 
 app/
+# The MCP server code travels with the model files too (as mcp_core.zip).
+mcp_core/
 dev_tools/
 tests/
 docs/
@@ -54,8 +56,6 @@ oauth-config.yaml
 .licenserc.yaml
 .pre-commit-config.yaml
 
-# Runtime bootstrap for pinned platform EEs (serverless-ee). That path ships
-# start_server.sh via get_deployments_app_files() in the custom model bundle —
-# .dockerignore does not apply there. Custom EE Docker builds (serverless-docker)
-# never run this script (CMD python -m app.main); exclude it from the image context.
-start_server.sh
+# start_server.sh stays in the context on purpose: it is the image's CMD. The custom
+# model bundle carries the same script (get_deployments_app_files()), so the one that
+# runs is always the bundle's.

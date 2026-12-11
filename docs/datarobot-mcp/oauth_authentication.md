@@ -32,7 +32,7 @@ Require OAuth scopes on a tool one of two ways.
 **In code**, with `require_scopes` on the tool's own decorator:
 
 ```python
-from datarobot_genai.drmcp import dr_mcp_tool, require_scopes
+from datarobot_genai_mcp.drmcp import dr_mcp_tool, require_scopes
 
 
 @dr_mcp_tool(auth=require_scopes("mcp:tools:write"))

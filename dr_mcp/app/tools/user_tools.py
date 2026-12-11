@@ -15,9 +15,9 @@
 import logging
 from typing import Annotated
 
-from datarobot_genai.drmcp import dr_mcp_tool  # noqa: F401
+from datarobot_genai_mcp.drmcp import dr_mcp_tool  # noqa: F401
 from fastmcp.exceptions import ToolError
-from fastmcp.tools.tool import ToolResult
+from fastmcp.tools import ToolResult
 
 logger = logging.getLogger(__name__)
 

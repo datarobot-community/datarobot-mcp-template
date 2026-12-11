@@ -22,7 +22,7 @@ from typing import Any
 
 import requests
 from datarobot.errors import ClientError
-from datarobot_genai.drmcp import create_mcp_server, get_config
+from datarobot_genai_mcp.drmcp import create_mcp_server, get_config
 
 from app.core.server_lifecycle import ServerLifecycle
 from app.core.user_config import get_user_config
@@ -38,7 +38,7 @@ _AUTH_ERROR_MSG = (
 
 
 def _get_server_port() -> int:
-    """Return the MCP server port from datarobot_genai.drmcp config (env + default)."""
+    """Return the MCP server port from datarobot_genai_mcp.drmcp config (env + default)."""
     return get_config().mcp_server_port
 
 
@@ -113,22 +113,9 @@ def handle_asyncio_exception(
         default_handler(context)
 
 
-class CustomEventLoopPolicy(asyncio.DefaultEventLoopPolicy):
-    """Custom event loop policy that sets exception handler for KeyboardInterrupt."""
-
-    def new_event_loop(self) -> asyncio.AbstractEventLoop:
-        loop = super().new_event_loop()
-        loop.set_exception_handler(handle_asyncio_exception)
-        return loop
-
-
 if __name__ == "__main__":
     # Suppress KeyboardInterrupt tracebacks globally
     sys.excepthook = suppress_keyboard_interrupt_traceback
-
-    # Set custom event loop policy to handle KeyboardInterrupt in asyncio tasks
-    # even when the loop is created inside server.run()
-    asyncio.set_event_loop_policy(CustomEventLoopPolicy())
 
     # Get paths to user modules
     app_dir = os.path.dirname(__file__)
@@ -144,6 +131,7 @@ if __name__ == "__main__":
         credentials_factory=get_user_credentials,
         lifecycle=ServerLifecycle(),
         additional_module_paths=[
+            (os.path.join(app_dir, "routes"), "app.routes"),
             (os.path.join(app_dir, "tools"), "app.tools"),
             (os.path.join(app_dir, "prompts"), "app.prompts"),
             (os.path.join(app_dir, "resources"), "app.resources"),
@@ -153,7 +141,9 @@ if __name__ == "__main__":
     )
 
     try:
-        server.run(show_banner=True)
+        # The handler covers KeyboardInterrupt and a port already in use, raised in the
+        # tasks of the loop that server.run() creates.
+        server.run(show_banner=True, loop_exception_handler=handle_asyncio_exception)
     except requests.exceptions.ConnectionError:
         # Handle before OSError: ConnectionError is a subclass of OSError; if we
         # caught OSError first we would re-raise (errno is None) and this would never run.

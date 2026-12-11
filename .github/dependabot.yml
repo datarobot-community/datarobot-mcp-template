@@ -1,28 +1,37 @@
 ---
-# This file configures the Dependabot for the repository.
+# Only the github-actions ecosystem. Python dependencies are deliberately not
+# managed here: in DataRobot's own repository a CVE policy job owns their floors, and
+# Dependabot cannot see that policy, so its Python PRs would fight it. In a project
+# made from this template, add an entry for them if you want Dependabot to manage them.
 version: 2
 updates:
-  # Maintain dependencies for GitHub Actions.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    # "/" covers .github/workflows. The glob adds the composite actions under
+    # .github/actions/*, which Dependabot skips otherwise (setup-caching pins
+    # actions/cache).
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
+    # One PR for everything, majors included. Without a group Dependabot opens
+    # a PR per action per directory.
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+          - "major"
+    open-pull-requests-limit: 1
+    # `automerge` is the label DataRobot's merge bot looks for; without that bot it is
+    # only a label. Every label here must already exist in the repo: Dependabot
+    # silently drops one it cannot find.
     labels:
       - "dependencies"
       - "github-actions"
-
-  # Maintain dependencies for Python packages.
-  - package-ecosystem: "pip"
-    insecure-external-code-execution: allow
-    directory: "/"
-    schedule:
-      interval: "daily"
-    pull-request-branch-name:
-      separator: "/"
-    open-pull-requests-limit: 1
-    versioning-strategy: "increase-if-necessary"
-    target-branch: "main"
-    labels:
-      - "dependencies"
-      - "python"
+      - "automerge"
+    commit-message:
+      prefix: "ci"

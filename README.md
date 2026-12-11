@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/datarobot/recipe-fastmcp-template">
+  <a href="https://github.com/datarobot-community/datarobot-mcp-template">
     <img src="./img/datarobot-logo.avif" width="600px" alt="DataRobot Logo"/>
   </a>
 </p>
@@ -30,14 +30,14 @@
   <a href="https://app.jp.datarobot.com/usecases/application-templates/69090966c601dbd8c8514517?referrerUrl=github">
     <img src="https://img.shields.io/badge/JP-%E3%80%8CCodespace%20%E3%81%A7%E9%96%8B%E3%81%8F%E3%80%8D-%23EDA769?labelColor=%2330373D" alt="JP - 「Codespaceで開く」">
   </a>
-  <a href="./LICENSE.txt">
-    <img src="https://img.shields.io/github/license/datarobot/recipe-fastmcp-template" alt="License">
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/github/license/datarobot-community/datarobot-mcp-template" alt="License">
   </a>
   <a href="https://github.com/jlowin/fastmcp">
     <img src="https://img.shields.io/badge/FastMCP-2.12.2+-blue" alt="FastMCP">
   </a>
   <a href="https://www.python.org/">
-    <img src="https://img.shields.io/badge/python-3.11+-blue.svg" alt="Python">
+    <img src="https://img.shields.io/badge/python-3.11.5+-blue.svg" alt="Python">
   </a>
   <a href="https://join.slack.com/t/datarobot-community/shared_invite/zt-3uzfp8k50-SUdMqeux25ok9_5wr4okrg">
     <img src="https://img.shields.io/badge/%23applications-a?label=Slack&labelColor=30373D&color=81FBA6" alt="Slack #applications">
@@ -69,7 +69,7 @@ The template includes pre-built tools for common DataRobot operations, a structu
 
 The MCP server requires you to install the following tools:
 
-- [Python](https://www.python.org/downloads/) (3.11+ required for infrastructure and backend development)
+- [Python](https://www.python.org/downloads/) (3.11.5+ required for infrastructure and backend development)
 - [Taskfile.dev](https://taskfile.dev/#/installation) (task runner)
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) (Python package manager)
 - [Pulumi](https://www.pulumi.com/docs/iac/download-install/) (infrastructure as code)
@@ -178,9 +178,9 @@ Copy and paste the following into the `.env` file:
 DATAROBOT_API_TOKEN=[YOUR_DATAROBOT_API_KEY]
 DATAROBOT_ENDPOINT=[YOUR_DATAROBOT_ENDPOINT]
 
-# Required: Random string for application security. Use a long password generated securely such as:
+# Optional: a random string for your own tools (the MCP server itself does not read it). Generate one with:
 # `python -c "import os, binascii; print(binascii.hexlify(os.urandom(64)).decode('utf-8'))"`
-SESSION_SECRET_KEY=[YOUR_SESSION_SECRET_KEY]
+# SESSION_SECRET_KEY=[YOUR_SESSION_SECRET_KEY]
 
 # Optional - Server configuration
 # MCP_SERVER_NAME=datarobot-mcp-server
@@ -193,11 +193,6 @@ SESSION_SECRET_KEY=[YOUR_SESSION_SECRET_KEY]
 
 # Optional - MCP target_type configuration
 # USE_MCP_TARGET_TYPE=true  # Set to false for older environments that don't support MCP
-
-# Optional - AWS credentials (for batch predictions and memory)
-# AWS_ACCESS_KEY_ID=your_aws_access_key
-# AWS_SECRET_ACCESS_KEY=your_aws_secret_key
-# AWS_PREDICTIONS_S3_BUCKET=your_s3_bucket
 
 # Optional - Dynamic prompt registration
 # MCP_SERVER_REGISTER_DYNAMIC_PROMPTS_ON_STARTUP=false
@@ -222,12 +217,12 @@ Open the DataRobot UI to locate and copy your DataRobot API key and endpoint to 
 
   <img src="./img/api-key.png" width="400" />
 
-### Generate Session Secret Key (for DataRobot Codespaces)
+### Generate Session Secret Key (optional)
 
 1. Generate a session secret key with Python.
 `python -c "import os, binascii; print(binascii.hexlify(os.urandom(64)).decode('utf-8'))"`
 
-2. Copy the string and paste it into the `.env` file in place of `[YOUR_SESSION_SECRET_KEY]`.
+2. In the `.env` file, remove the `#` in front of `SESSION_SECRET_KEY` and paste the string in place of `[YOUR_SESSION_SECRET_KEY]`.
 
 ## Run locally
 
@@ -299,7 +294,7 @@ Now that the local test passed, you can deploy the server to DataRobot.
 
 After deployment is successful, it creates the following resources:
 
-- **Execution Environment**: Docker-based Python 3.12 environment (or uses an existing environment)
+- **Execution Environment**: Docker-based Python 3.15 environment (or uses an existing environment)
 - **Custom Model**: MCP server packaged as an unstructured custom model
 - **Registered Model**: Versioned model registration
 - **Prediction Environment**: DataRobot Serverless platform
@@ -335,10 +330,13 @@ cp dr_mcp/.env .env
 
 ```bash
 
-# Optional: Use existing execution environment
-# export DATAROBOT_DEFAULT_MCP_EXECUTION_ENVIRONMENT="[DataRobot] Python 3.11 GenAI Agents"
-# If empty, the latest version of the execution environment will be used
-# DATAROBOT_DEFAULT_MCP_EXECUTION_ENVIRONMENT_VERSION_ID="698360476c9b9255ca8abeef"
+# Optional: use an existing execution environment (a platform name, an id, or your
+# own environment's exact name) instead of building one from dr_mcp/Dockerfile.
+# A DataRobot environment this DataRobot doesn't have builds instead; any other
+# name that isn't found stops the deploy.
+# export DATAROBOT_DEFAULT_MCP_EXECUTION_ENVIRONMENT="[DataRobot] Python 3 MCP"
+# Optional version pin; empty uses the environment's latest version.
+# export DATAROBOT_DEFAULT_MCP_EXECUTION_ENVIRONMENT_VERSION_ID=""
 
 task deploy
 ```
@@ -416,13 +414,21 @@ Customize deployment parameters by modifying the following files:
 Add your custom runtime parameters in the infrastructure:
 
 ```python
-MCP_RECIPE_RUNTIME_PARAMETERS = [
-    pulumi_datarobot.CustomModelRuntimeParameterValueArgs(
-        key="recipe_name",
+MCP_USER_RUNTIME_PARAMETERS: list[MCPRuntimeParameter] = [
+    MCPRuntimeParameter(
+        name="user_name",
+        value=os.getenv("USER_NAME", "default-user"),
         type="string",
-        value=os.getenv("RECIPE_NAME", "default-recipe"),
     ),
     # Add your custom runtime parameters here
+]
+
+# Secrets go here: each is stored as a DataRobot credential.
+MCP_USER_CREDENTIAL_RUNTIME_PARAMETERS: list[MCPRuntimeParameterAPITokenCredential] = [
+    MCPRuntimeParameterAPITokenCredential(
+        name="billing_api_token",
+        value=os.getenv("BILLING_API_TOKEN", ""),
+    ),
 ]
 ```
 
@@ -454,6 +460,71 @@ def get_user_config() -> UserAppConfig:
 ```
 
 Access configuration in your app via `get_user_config()` (for example, `get_user_config().user_name`).
+
+## The MCP server code
+
+The server in `dr_mcp` runs on the code in [`dr_mcp/mcp_core`](dr_mcp/mcp_core/README.md): the MCP server framework and DataRobot's builtin tools (the Python package `datarobot_genai_mcp`). It is plain source inside `dr_mcp`, so it travels with every deployment and nothing has to be built.
+
+### Extend it from your own files
+
+Most changes don't need an edit of this code. Add tools, prompts, resources, HTTP routes and middleware from your own files in `dr_mcp/app/`, with the extension points in [Extending the server](docs/datarobot-mcp/extending_the_server.md). A template update never touches a file you add there, so it cannot conflict with one.
+
+### Change it
+
+When no extension point covers what you need, edit the files under `dr_mcp/mcp_core/src`. A local run uses your change at once, and a Docker build or a DataRobot deployment carries the folder as it is. The folder has its own lint settings:
+
+```bash
+task dr_mcp:lint-core
+```
+
+The template's own tests of this code are not copied into projects made from it, so cover a change there with a test of your own.
+
+If you change this code, you maintain your changes. A later template update merges with them, and conflicts only where you and the template changed the same lines. [Extending the server](docs/datarobot-mcp/extending_the_server.md#when-you-need-to-change-the-servers-code) lists what keeps those cases rare.
+
+### How each run finds it
+
+| Where it runs | How it gets the code |
+|---|---|
+| Your machine | `uv sync` in `dr_mcp` puts the folder on the import path, so an edit takes effect at once |
+| Docker image, workload | The folder is copied in, and `start_server.sh` puts `mcp_core/src` on the Python path |
+| Custom model (serverless) | A custom model holds at most 100 files, so `pulumi up` packs `mcp_core/src` into one file, `mcp_core.zip`, and `start_server.sh` unpacks it before it starts the server |
+
+The code is never installed, anywhere: `dr_mcp/pyproject.toml` declares it `package = false`, so `uv sync` installs what the code needs and nothing else. An install step therefore needs only `pyproject.toml` and `uv.lock`, which is all DataRobot's own workload build has. On the "[DataRobot] Python 3 MCP" execution environment, the app syncs its own `uv.lock` into the image's packages: at each start for a custom model, and when the image is built for a Workload. When the image already holds the versions the lock asks for, the sync installs nothing and the server starts without reaching a package index. When it does not, as with an older version of the environment, the sync downloads the difference, at each start for a custom model, and needs a reachable package index. A cluster with no package index needs a version of the environment whose packages match the app's `uv.lock`.
+
+## Updating an existing project
+
+A project made from an earlier version of this template needs a few changes when it takes this one, because the server now runs on FastMCP 4, the MCP SDK 2 and the code in `dr_mcp/mcp_core`. The steps are in [Upgrading an older project](docs/datarobot-mcp/upgrading.md). Your own tool files must import `dr_mcp_tool` from `datarobot_genai_mcp.drmcp` and `ToolResult` from `fastmcp.tools`: a file that still has the old imports stops the server at start and names the line to change. Two changes are easy to miss, because nothing fails until a tool is called. Deployment tools now act as the caller, so each caller needs their own access to the deployment. And the server no longer reads the `X-DataRobot-Authorization-Context` header: the Jira, Confluence, Google Drive and Microsoft Graph tools take the user's token only from `x-datarobot-<provider>-access-token`.
+
+An update merges the template's changes with yours, and conflicts only in a file that both changed. A project that added a package of its own conflicts in `dr_mcp/pyproject.toml` and `dr_mcp/uv.lock`; the same page has the steps that settle those two.
+
+### A project that stays on the old version
+
+A project made from template 11.14 or older, or from MCP component 0.0.89 or older, needs Python below 3.14 and takes the `datarobot_genai` library from the "[DataRobot] Python 3 MCP" execution environment. Versions of that environment built since November 2026 run a newer Python, and from this release they hold third-party packages only. An older project cannot start on them: its deployment fails at start with `ModuleNotFoundError` in the logs (`No module named 'requests'`, or `No module named 'datarobot_genai'`).
+
+This happens when such a project is deployed again after your DataRobot received a new version of the environment, and its `.env` names the environment with no version, or with a version your DataRobot does not have. Both mean "use the latest".
+
+Update the project (the section above), or keep it on a version it can run on. Set this in the project's `.env`, then run `task deploy`:
+
+```bash
+DATAROBOT_DEFAULT_MCP_EXECUTION_ENVIRONMENT_VERSION_ID=6ae27d1900087a4d6a00326a
+```
+
+Use the newest of these versions that your DataRobot has. A project made from template 11.14 (MCP component 0.0.89) was started on both:
+
+| Version ID | Built | Python |
+|---|---|---|
+| `6ae27d1900087a4d6a00326a` | 29 October 2026 | 3.13 |
+| `6abfc7360076b84431000469` | 2 October 2026 | 3.12 (the default the `dr` CLI offers in 11.14) |
+
+If your DataRobot has neither, the deploy prints `not found ...; using latest`. List the versions it has, and pin the newest one created before 2 November 2026:
+
+```bash
+curl -s -H "Authorization: Bearer $DATAROBOT_API_TOKEN" \
+  "$DATAROBOT_ENDPOINT/executionEnvironments/6a871a01922a6a76e1a23647/versions/" \
+  | python3 -c 'import json, sys; [print(v["id"], v["created"][:10]) for v in json.load(sys.stdin)["data"]]'
+```
+
+A pinned project gets no security fixes from newer versions of the environment, so plan the update.
 
 ## Debugging
 
@@ -495,6 +566,29 @@ task dev
 </details>
 
 <details>
+<summary>An older project fails at start - "No module named 'requests'" or "No module named 'datarobot_genai'"</summary>
+
+The project was made from template 11.14 or older, or from MCP component 0.0.89 or older, and was deployed on a version of the "[DataRobot] Python 3 MCP" execution environment that is too new for it. Update the project, or pin an environment version it can run on: see [A project that stays on the old version](#a-project-that-stays-on-the-old-version).
+
+</details>
+
+<details>
+<summary>The DataRobot installation has no <code>executionEnvironments</code> API</summary>
+
+A deployment as a custom model, and a Workload built on an execution environment, both need that API: the deploy stops with DataRobot's error when a lookup or a build there fails. Deploy a Workload built from the app's own Dockerfile instead, which never calls it:
+
+```bash
+export ENABLE_MCP_ON_WORKLOAD_API=true
+# The default. Do not set it to "none": that builds on an execution environment.
+export MCP_WORKLOAD_DOCKERFILE_PATH=Dockerfile
+# Leave DATAROBOT_DEFAULT_MCP_EXECUTION_ENVIRONMENT unset.
+```
+
+A Workload from a prebuilt image (`MCP_WORKLOAD_IMAGE_URI`) does not call it either.
+
+</details>
+
+<details>
 <summary>Tools not showing up in client</summary>
 
 1. Check server logs for tool registration errors
@@ -511,7 +605,7 @@ If you encounter issues or have questions:
 - **FastMCP Documentation**: [GitHub Repository](https://github.com/jlowin/fastmcp)
 - **MCP Protocol**: [Model Context Protocol Specification](https://modelcontextprotocol.io/)
 - **DataRobot Support**: [Contact Support](https://docs.datarobot.com/en/docs/get-started/troubleshooting/general-help.html)
-- **Open an Issue**: [GitHub Issues](https://github.com/datarobot/recipe-fastmcp-template/issues)
+- **Open an Issue**: [GitHub Issues](https://github.com/datarobot-community/datarobot-mcp-template/issues)
 - **Security Issues**: Email oss-community-management@datarobot.com
 
 # Contributions
